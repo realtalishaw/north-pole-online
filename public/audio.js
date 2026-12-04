@@ -13,6 +13,7 @@ export class SoundBank {
   tone(freq = 440, duration = .1, type = 'square', gain = .05, when = 0) {
     if (!this.enabled) return
     const ctx = this.ensure()
+    if (ctx.state === 'suspended') return
     const osc = ctx.createOscillator()
     const vol = ctx.createGain()
     osc.type = type

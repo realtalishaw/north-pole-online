@@ -118,7 +118,7 @@ function updateHud() {
   $('#hud-quest').textContent = questLabel()
 }
 function questLabel() {
-  return ['Meet Bernard', 'Collect cookies', 'Deliver cookies', 'Ask stables about horseshoe', 'Ask at Velvet Bell', 'Find Snowball', 'Race Tinker', 'Find key or invitation', 'Rescue Santa', 'Christmas saved!'][state().questStep || 0]
+  return ['Meet Bernard', 'Collect cookies', 'Deliver cookies', 'Ask stables about horseshoe', 'Ask at Velvet Bell', 'Ring bells for Snowball', 'Race Tinker', 'Find key or invitation', 'Rescue Santa', 'Christmas saved!'][state().questStep || 0]
 }
 
 function connectWs() {
@@ -213,6 +213,10 @@ function drawWorld(t) {
   if (game.land === 'village') drawSquare(t)
   if (game.land === 'peppermint') drawPond(t)
   for (const o of land.objects) drawBuilding(ctx, o.kind, o.x, o.y, o.w, o.h, t)
+  if (game.land === 'village') {
+    drawReindeer(ctx, 770, 168, 2.2)
+    drawParkedSleigh(ctx, 812, 520, t)
+  }
   for (const npc of land.npcs) {
     if (npc.id === 'jackfrost') drawJack(ctx,npc.x,npc.y,2)
     else drawElf(ctx,npc.x,npc.y,npc.elf,Math.floor(t/240)%3,2)
@@ -225,10 +229,26 @@ function drawWorld(t) {
   }
   drawElf(ctx,game.x,game.y,game.elf,game.frame,2)
   label(game.x+15,game.y-6,game.user.username)
+  drawSnow(t)
   game.interaction = nearestInteraction()
   if (game.interaction) {
     ctx.fillStyle='rgba(255,246,215,.95)';ctx.fillRect(280,595,400,32);ctx.strokeStyle='#251a2f';ctx.strokeRect(280,595,400,32)
     ctx.fillStyle='#251a2f';ctx.font='16px Courier New';ctx.textAlign='center';ctx.fillText(`E: ${game.interaction.label}`,480,616);ctx.textAlign='left'
+  }
+}
+function drawParkedSleigh(x,y,t) {
+  ctx.fillStyle='#c92f42';ctx.fillRect(x,y+28,92,28);ctx.fillRect(x+18,y+5,48,32)
+  ctx.fillStyle='#f7bd3f';ctx.fillRect(x+4,y+18,78,6);ctx.fillRect(x-5,y+55,108,7)
+  ctx.fillStyle='#fff6ea';ctx.fillRect(x+28,y+10,12,12);ctx.fillRect(x+45,y+10,12,12)
+  ctx.fillStyle=`hsl(42 100% ${55+Math.sin(t/180)*18}%)`;ctx.fillRect(x+62,y-4,8,14)
+}
+function drawSnow(t) {
+  ctx.fillStyle='rgba(255,255,255,.78)'
+  for(let i=0;i<70;i++){
+    const x=(i*137 + Math.sin(i*17)*31 + t/(28+i%7))%990-15
+    const y=(i*89 + t/(18+i%5))%650-5
+    const s=1+(i%3)
+    ctx.fillRect(x,y,s,s)
   }
 }
 function label(x,y,text) { ctx.font='bold 12px Courier New'; const w=ctx.measureText(text).width+8; ctx.fillStyle='rgba(255,246,215,.88)';ctx.fillRect(x-w/2,y-13,w,15);ctx.fillStyle='#251a2f';ctx.textAlign='center';ctx.fillText(text,x,y);ctx.textAlign='left' }
@@ -237,11 +257,16 @@ function drawSquare(t) {
   drawTree(ctx,x,y,'pine',3)
   const ornaments=game.world.ornaments.slice(-16)
   ornaments.forEach((o,i)=>drawOrnament(ctx,x+20+(i%4)*20,y+18+Math.floor(i/4)*17,o,12))
+  const lightColors=['#c92f42','#f7bd3f','#2878c9','#fff6ea']
+  for(let i=0;i<18;i++){
+    ctx.fillStyle=lightColors[(i+Math.floor(t/300))%lightColors.length]
+    ctx.fillRect(x+12+(i%5)*11+Math.floor(i/5)*4,y+20+i*2,3,3)
+  }
   for (let i=0;i<3;i++) { ctx.fillStyle='#f7bd3f';ctx.beginPath();ctx.arc(420+i*70,300,13,0,Math.PI*2);ctx.fill();ctx.fillStyle='#7f1731';ctx.fillRect(418+i*70,310,4,8) }
   ctx.fillStyle='#fff6d7';ctx.font='13px Courier New';ctx.fillText('3 Bells of Christmas Square',390,330)
 }
 function drawPond(t) { ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=4;ctx.strokeRect(128,128,224,160);ctx.fillStyle='rgba(255,255,255,.45)';ctx.fillRect(150+(t/30%90),180,100,4) }
-function npcName(id) { return { bernard:'Bernard', snowball:'Snowball', bartender:'Bartender', patty:'Patty', tinker:'Tinker', jackfrost:'Jack Frost' }[id] || id }
+function npcName(id) { return { bernard:'Bernard', snowball:'Snowball', bartender:'Bartender', patty:'Patty', tinker:'Tinker', jackfrost:'Jack Frost', mrsclaus:'Mrs. Claus', stablehand:'Stable Hand', santa:'Santa' }[id] || id }
 function nearestInteraction() {
   const px=game.x+16,py=game.y+24,land=lands[game.land]
   for (const npc of land.npcs) if (Math.hypot(px-(npc.x+16),py-(npc.y+25))<55) return { kind:'npc', id:npc.id, label:`Talk to ${npcName(npc.id)}` }
@@ -364,7 +389,8 @@ function openNpc(id) {
   const step=state().questStep||0
   let intro=npcStatic(id),buttons=[]
   if(id==='bernard'&&step===0){intro='There you are! Your first job is simple: collect cookies from Mrs. Claus and deliver them to Santa at his launchpad.';buttons.push(['Accept job',()=>{setState({questStep:1});closeModal();toast('Quest started: collect cookies from Mrs. Claus.')},'secondary'])}
-  if(id==='snowball'&&step===5){intro='I was looking for Blitzen! He saw Jack Frost doing something suspicious at the frozen lake in Peppermint Woods. Tinker may know more, but Tinker only respects racers.';buttons.push(['Take clue',()=>{setState({questStep:6,clues:[...(state().clues||[]),'Blitzen saw Jack Frost near the frozen lake.']});closeModal()},'secondary'])}
+  if(id==='snowball'&&step===5&&!state().bellsRung){intro='Snowball cups a mitten to her ear. “The square is too noisy! Ring the three bells in the right order and I will know it is safe to talk.”'}
+  else if(id==='snowball'&&step===5){intro='I was looking for Blitzen! He saw Jack Frost doing something suspicious at the frozen lake in Peppermint Woods. Tinker may know more, but Tinker only respects racers.';buttons.push(['Take clue',()=>{setState({questStep:6,clues:[...(state().clues||[]),'Blitzen saw Jack Frost near the frozen lake.']});closeModal()},'secondary'])}
   if(id==='tinker'&&step===6){intro='You want lake gossip? Beat me on the Frost Pass trail first, rookie.';buttons.push(['Race Tinker',()=>launchGame('race'),'blue'])}
   if(id==='jackfrost'&&step>=7){intro='Jack Frost smirks. “Looking for Santa? My palace only opens for invited guests — or someone very sneaky.”'}
   openModal(npcName(id),dialogueNode(id,intro,buttons))
@@ -452,7 +478,10 @@ function openCottage(){
   for(const item of furniture){const b=document.createElement('button');b.textContent=item;b.className=item==='mirror'?'blue':'secondary';b.onclick=()=>{if(item==='mirror')return openMirror();selected=item;toast(`Selected ${item}`)};inv.appendChild(b)}
   const grid=document.createElement('div');grid.className='furniture-grid'
   let placed=[...(state().cottage||[])]
-  function paint(){grid.innerHTML='';for(let i=0;i<40;i++){const c=document.createElement('div');c.className='furniture-cell';const item=placed.find(p=>p.i===i)?.item;if(item){const cv=document.createElement('canvas');cv.width=30;cv.height=30;drawFurniture(cv.getContext('2d'),item,0,0,30);c.appendChild(cv)};c.onclick=()=>{if(!selected)return;const without=placed.filter(p=>p.i!==i);without.push({i,item:selected});placed=without;setState({cottage:without});paint()};grid.appendChild(c)}}
+  function paint(){grid.innerHTML='';for(let i=0;i<40;i++){const c=document.createElement('div');c.className='furniture-cell';const item=placed.find(p=>p.i===i)?.item;if(item){const cv=document.createElement('canvas');cv.width=30;cv.height=30;drawFurniture(cv.getContext('2d'),item,0,0,30);c.appendChild(cv)};c.onclick=()=>{
+    if(selected){const without=placed.filter(p=>p.i!==i&&p.item!==selected);without.push({i,item:selected});placed=without;selected=null;setState({cottage:without});paint();return}
+    if(item){selected=item;placed=placed.filter(p=>p.i!==i);setState({cottage:placed});toast(`Moving ${item}: click its new tile`);paint()}
+  };grid.appendChild(c)}}
   paint();node.append(inv,grid);openModal(`Your cottage · ${game.user.address}`,node)
 }
 function openMirror(){
@@ -476,7 +505,24 @@ function openTree(){
   const gallery=document.createElement('div');gallery.innerHTML=`<h3>Ornaments</h3>${ornaments.map(o=>`<div class="ornament-card"><strong>${escapeHtml(o.by)}</strong>: ${escapeHtml(o.message||o.shape)}</div>`).join('')||'<p>No ornaments yet.</p>'}`
   node.append(controls,cv,msg,hang,gallery)
   if((state().questStep||0)===0){const b=document.createElement('button');b.className='secondary';b.textContent='Meet Bernard';b.onclick=()=>openNpc('bernard');node.prepend(b)}
+  if((state().questStep||0)===5&&!state().bellsRung){const b=document.createElement('button');b.className='blue';b.textContent='Ring the 3 bells';b.onclick=openBells;node.prepend(b)}
   openModal('Christmas Square Tree',node)
+}
+function openBells(){
+  const node=document.createElement('div');node.innerHTML='<p>The bells are engraved: “The middle voice calls first, the lowest answers, the highest finishes.” Ring them in that order.</p>'
+  const row=document.createElement('div');row.className='dialogue-actions'
+  let progress=[]
+  const correct=[1,0,2]
+  ;[0,1,2].forEach(i=>{
+    const b=document.createElement('button');b.textContent=['Low bell','Middle bell','High bell'][i];b.className=i===1?'blue':'secondary'
+    b.onclick=()=>{
+      sounds.sfx('bell');progress.push(i)
+      if(progress[progress.length-1]!==correct[progress.length-1]){progress=[];toast('The bells clang out of tune. Start over.');return}
+      if(progress.length===3){setState({bellsRung:true,clues:[...(state().clues||[]),'The three bells summoned Snowball']});addCoins(10);closeModal();toast('The bells ring in harmony. Snowball hurries over! +10 coins',4500)}
+    }
+    row.appendChild(b)
+  })
+  node.appendChild(row);openModal('The Three Bells',node)
 }
 function openMail(){
   const node=document.createElement('div');node.innerHTML='<label>Recipient elf name<input id="mail-to"></label><label>Message<input id="mail-text" maxlength="300"></label>'
@@ -498,7 +544,19 @@ $('#map-button').onclick=()=>openMap(false)
 $('#bag-button').onclick=()=>{
   const mail=(state().mail||[]).map(m=>`<div class="mail-card"><strong>${escapeHtml(m.from)}</strong>: ${escapeHtml(m.text)}</div>`).join('')||'<p>No mail yet.</p>'
   const node=document.createElement('div');node.innerHTML=`<h3>Clues</h3><p>${(state().clues||[]).join('<br>')||'No clues yet.'}</p><h3>Furniture</h3><p>${(state().furniture||[]).join(', ')||'None yet.'}</p><h3>Mail</h3>${mail}<h3>Reindeer XP</h3><p>${state().reindeerXp||0}/30 ${state().unlockedFlight?'· flight unlocked':''}</p>`
+  const scores=document.createElement('button');scores.textContent='View high scores';scores.onclick=openLeaderboards;node.appendChild(scores)
   openModal('Elf bag',node)
+}
+async function openLeaderboards(){
+  const node=document.createElement('div');node.innerHTML='<p>Loading North Pole leaderboards…</p>';openModal('High scores',node)
+  const sections=[]
+  for(const gameId of ['cocoa','race','flight','mail','toys','candy','quest']){
+    try{
+      const data=await api(`/api/leaderboard?game=${gameId}`)
+      sections.push(`<h3>${gameId}</h3>${(data.scores||[]).map((s,i)=>`${i+1}. ${escapeHtml(s.username)} — ${s.score}`).join('<br>')||'<p>No scores yet.</p>'}`)
+    }catch{sections.push(`<h3>${gameId}</h3><p>Unavailable offline.</p>`)}
+  }
+  node.innerHTML=sections.join('')
 }
 $('#save-button').onclick=()=>{queueSave(true);toast('Game saved to Netlify server.')}
 $('#mute-button').onclick=()=>{$('#mute-button').textContent=sounds.toggle()?'Sound On':'Muted'}

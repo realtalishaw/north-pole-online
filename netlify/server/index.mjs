@@ -74,12 +74,20 @@ const safeUser = (user) => ({
   createdAt: user.createdAt
 })
 
+
+async function getJson(key) {
+  const value = await store().get(key, { type: 'json' })
+  if (value && typeof value === 'object' && 'data' in value && 'metadata' in value) return value.data
+  if (value && typeof value === 'object' && 'data' in value && Object.keys(value).every((k) => ['data','etag','metadata'].includes(k))) return value.data
+  return value
+}
+
 async function readJson(req) {
   try { return await req.json() } catch { return {} }
 }
 async function getUser(username) {
   const key = `user:${normalizeName(username)}`
-  return await store().get(key, { type: 'json' })
+  return await getJson(key)
 }
 async function saveUser(user) {
   await store().setJSON(`user:${normalizeName(user.username)}`, user)
@@ -87,7 +95,7 @@ async function saveUser(user) {
 async function userFromToken(reqOrToken) {
   const token = typeof reqOrToken === 'string' ? reqOrToken : new URL(reqOrToken.url).searchParams.get('token') || reqOrToken.headers.get('x-session-token')
   if (!token) return null
-  const session = await store().get(`session:${token}`, { type: 'json' })
+  const session = await getJson(`session:${token}`)
   if (!session) return null
   const user = await getUser(session.username)
   return user ? { user, token } : null
@@ -212,17 +220,17 @@ async function api(req) {
     const cottages = []
     for (const blob of listed.blobs || []) {
       if (!blob.key.startsWith('user:')) continue
-      const user = await store().get(blob.key, { type: 'json' })
+      const user = await getJson(blob.key)
       if (user) cottages.push({ username: user.username, elf: user.elf, address: user.address, cottage: user.state?.cottage || [] })
     }
-    const ornaments = (await store().get('ornaments', { type: 'json' })) || []
+    const ornaments = (await getJson('ornaments')) || []
     return json({ cottages, ornaments })
   }
   if (pathName === '/api/ornament' && req.method === 'POST') {
     const auth = await userFromToken(req)
     if (!auth) return bad('Not signed in.', 401)
     const body = await readJson(req)
-    const ornaments = (await store().get('ornaments', { type: 'json' })) || []
+    const ornaments = (await getJson('ornaments')) || []
     const ornament = { id: randomId(), by: auth.user.username, shape: body.shape, color: body.color, pattern: body.pattern, message: String(body.message || '').slice(0, 80), createdAt: Date.now() }
     const withoutMine = ornaments.filter((o) => o.by !== auth.user.username)
     withoutMine.push(ornament)
@@ -247,7 +255,7 @@ async function api(req) {
     const game = normalizeName(body.game)
     const score = Math.max(0, Math.floor(Number(body.score) || 0))
     if (!game) return bad('Missing game')
-    const scores = (await store().get(`scores:${game}`, { type: 'json' })) || []
+    const scores = (await getJson(`scores:${game}`)) || []
     scores.push({ username: auth.user.username, score, at: Date.now() })
     scores.sort((a, b) => b.score - a.score)
     await store().setJSON(`scores:${game}`, scores.slice(0, 25))
@@ -255,7 +263,7 @@ async function api(req) {
   }
   if (pathName === '/api/leaderboard' && req.method === 'GET') {
     const game = normalizeName(url.searchParams.get('game') || 'cocoa')
-    return json({ scores: ((await store().get(`scores:${game}`, { type: 'json' })) || []).slice(0, 10) })
+    return json({ scores: ((await getJson(`scores:${game}`)) || []).slice(0, 10) })
   }
   return bad('Not found', 404)
 }
