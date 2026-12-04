@@ -1,0 +1,20 @@
+# https://docs.devin.ai/onboard-devin/environment-yaml
+# Commands run from the repo root.
+initialize: |
+  true
+maintenance: |
+  export PATH="$HOME/.nvm/versions/node/v24.22.3/bin:$PATH"
+  npm install
+knowledge:
+  - name: build
+    contents: |
+      export PATH="$HOME/.nvm/versions/node/v24.22.3/bin:$PATH"
+      npm run build
+  - name: test
+    contents: |
+      export PATH="$HOME/.nvm/versions/node/v24.22.3/bin:$PATH"
+      npm test
+  - name: dev
+    contents: |
+      export PATH="$HOME/.nvm/versions/node/v24.22.3/bin:$PATH"
+      npm start
