@@ -100,6 +100,7 @@ const npcState = (state = {}) => ({
   inventory: Array.isArray(state.inventory) ? state.inventory.slice(-20).map((c) => String(c).slice(0, 60)) : [],
   reindeerXp: Math.max(0, Math.floor(Number(state.reindeerXp) || 0)),
   unlockedFlight: !!state.unlockedFlight,
+  hasHorseshoe: !!state.hasHorseshoe,
   canEnterPalace: !!state.canEnterPalace
 })
 const rateBuckets = new Map()
