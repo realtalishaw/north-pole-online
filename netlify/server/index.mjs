@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +17,7 @@ class LocalStore {
   constructor(name) {
     this.file = path.join(localDataDir, `${name}.json`)
     this.memory = null
+    this.writeQueue = Promise.resolve()
   }
   async load() {
     if (this.memory) return this.memory
@@ -25,8 +26,13 @@ class LocalStore {
     return this.memory
   }
   async persist() {
-    await mkdir(localDataDir, { recursive: true })
-    await writeFile(this.file, JSON.stringify(this.memory, null, 2))
+    this.writeQueue = this.writeQueue.then(async () => {
+      await mkdir(localDataDir, { recursive: true })
+      const temp = `${this.file}.${process.pid}.${Date.now()}.tmp`
+      await writeFile(temp, JSON.stringify(this.memory, null, 2))
+      await rename(temp, this.file)
+    })
+    await this.writeQueue
   }
   async get(key, options = {}) {
     const data = await this.load()
@@ -34,10 +40,21 @@ class LocalStore {
     if (value == null) return null
     return options.type === 'json' ? value : JSON.stringify(value)
   }
-  async setJSON(key, value) {
+  async setJSON(key, value, options = {}) {
     await this.load()
+    const etag = this.memory[key] === undefined ? null : crypto.createHash('sha1').update(JSON.stringify(this.memory[key])).digest('hex')
+    if (options.onlyIfNew && this.memory[key] !== undefined) return { modified: false }
+    if (options.onlyIfMatch && this.memory[key] !== undefined && etag !== options.onlyIfMatch) return { modified: false }
+    if (options.onlyIfMatch && this.memory[key] === undefined) return { modified: false }
     this.memory[key] = value
+    const nextEtag = crypto.createHash('sha1').update(JSON.stringify(value)).digest('hex')
     await this.persist()
+    return { modified: true, etag: nextEtag }
+  }
+  async getWithMetadata(key, options = {}) {
+    const data = await this.get(key, options)
+    if (data == null) return null
+    return { data, etag: crypto.createHash('sha1').update(JSON.stringify(data)).digest('hex'), metadata: {} }
   }
   async list() {
     const data = await this.load()
@@ -63,6 +80,38 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 const bad = (message, status = 400) => json({ error: message }, status)
 const randomId = () => crypto.randomBytes(18).toString('hex')
 const normalizeName = (name) => String(name || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24)
+const choice = (value, allowed, fallback) => allowed.includes(value) ? value : fallback
+const integerChoice = (value, max, fallback = 0) => Number.isInteger(value) && value >= 0 && value <= max ? value : fallback
+const sanitizeElf = (elf = {}) => ({
+  skin: integerChoice(elf.skin, 3),
+  hairColor: integerChoice(elf.hairColor, 4, 1),
+  eyeColor: integerChoice(elf.eyeColor, 3),
+  clothing: choice(elf.clothing, ['separates', 'dress'], 'separates'),
+  outfitColor: integerChoice(elf.outfitColor, 5, 1),
+  bottom: choice(elf.bottom, ['plain', 'striped', 'buttons'], 'plain'),
+  shoes: choice(elf.shoes, ['boots', 'curl-toes', 'skates'], 'boots'),
+  hat: choice(elf.hat, ['none', 'santa', 'earmuffs', 'beanie', 'crown'], 'santa'),
+  accessory: choice(elf.accessory, ['none', 'scarf', 'glasses', 'bell', 'candy'], 'scarf')
+})
+const npcState = (state = {}) => ({
+  questStep: integerChoice(state.questStep, 20),
+  clues: Array.isArray(state.clues) ? state.clues.slice(-12).map((c) => String(c).slice(0, 160)) : [],
+  inventory: Array.isArray(state.inventory) ? state.inventory.slice(-20).map((c) => String(c).slice(0, 60)) : [],
+  reindeerXp: Math.max(0, Math.floor(Number(state.reindeerXp) || 0)),
+  unlockedFlight: !!state.unlockedFlight,
+  canEnterPalace: !!state.canEnterPalace
+})
+const rateBuckets = new Map()
+function rateLimited(key, limit = 5, windowMs = 60000, record = true) {
+  const now = Date.now()
+  const hits = (rateBuckets.get(key) || []).filter((at) => now - at < windowMs)
+  if (hits.length >= limit) { rateBuckets.set(key, hits); return true }
+  if (record) hits.push(now)
+  rateBuckets.set(key, hits)
+  if (rateBuckets.size > 2000) rateBuckets.delete(rateBuckets.keys().next().value)
+  return false
+}
+const clientIp = (req) => String(req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim()
 const hashPassword = (password, salt) => crypto.pbkdf2Sync(String(password), salt, 12000, 32, 'sha256').toString('hex')
 const safeUser = (user) => ({
   username: user.username,
@@ -80,6 +129,20 @@ async function getJson(key) {
   if (value && typeof value === 'object' && 'data' in value && 'metadata' in value) return value.data
   if (value && typeof value === 'object' && 'data' in value && Object.keys(value).every((k) => ['data','etag','metadata'].includes(k))) return value.data
   return value
+}
+
+async function updateJson(key, fallback, updater) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const entry = store().getWithMetadata
+      ? await store().getWithMetadata(key, { type: 'json', consistency: 'strong' })
+      : { data: await getJson(key) }
+    const current = entry?.data ?? fallback
+    const next = await updater(current)
+    const options = entry?.etag ? { onlyIfMatch: entry.etag } : entry ? {} : { onlyIfNew: true }
+    const result = await store().setJSON(key, next, options)
+    if (result?.modified !== false) return next
+  }
+  throw new Error(`Could not update ${key} safely`)
 }
 
 async function readJson(req) {
@@ -164,37 +227,45 @@ async function api(req) {
   if (pathName === '/health') return json({ ok: true, service: 'north-pole-online' })
   if (pathName === '/api/npc-chat' && req.method === 'POST') {
     const auth = await userFromToken(req)
+    if (!auth) return bad('Not signed in.', 401)
     const body = await readJson(req)
-    const reply = await npcReply(body.npc, body.message, auth?.user?.state || body.state || {})
+    const reply = await npcReply(body.npc, body.message, npcState(auth.user.state || {}))
     return json({ reply })
   }
   if (pathName === '/api/signup' && req.method === 'POST') {
     const body = await readJson(req)
     const username = normalizeName(body.username)
     if (!username || username.length < 3) return bad('Choose a username with at least 3 letters or numbers.')
-    if (!body.password || String(body.password).length < 4) return bad('Choose a password with at least 4 characters.')
+    if (!body.password || String(body.password).length < 8) return bad('Choose a password with at least 8 characters.')
     if (await getUser(username)) return bad('That elf name is already taken.', 409)
     const salt = randomId()
     const user = {
       username,
       passHash: hashPassword(body.password, salt),
       salt,
-      elf: body.elf || {},
+      elf: sanitizeElf(body.elf),
       address: cottageAddress(username),
       coins: 25,
       xp: 0,
       state: { questStep: 0, inventory: [], furniture: [], cottage: [], clues: [], reindeerXp: 0, unlockedFlight: false, sleigh: { color: 'red', trim: 'gold', powerups: [] } },
       createdAt: new Date().toISOString()
     }
-    await saveUser(user)
+    const created = await store().setJSON(`user:${username}`, user, { onlyIfNew: true })
+    if (created?.modified === false) return bad('That elf name is already taken.', 409)
     const token = randomId()
     await store().setJSON(`session:${token}`, { username, createdAt: Date.now() })
     return json({ token, user: safeUser(user) })
   }
   if (pathName === '/api/login' && req.method === 'POST') {
     const body = await readJson(req)
-    const user = await getUser(body.username)
-    if (!user || user.passHash !== hashPassword(body.password || '', user.salt)) return bad('Incorrect elf name or password.', 401)
+    const username = normalizeName(body.username)
+    const loginKey = `login:${username}:${clientIp(req)}`
+    if (rateLimited(loginKey, 5, 60000, false)) return bad('Too many password attempts. Wait a minute and try again.', 429)
+    const user = await getUser(username)
+    if (!user || user.passHash !== hashPassword(body.password || '', user.salt)) {
+      rateLimited(loginKey, 5, 60000)
+      return bad('Incorrect elf name or password.', 401)
+    }
     const token = randomId()
     await store().setJSON(`session:${token}`, { username: user.username, createdAt: Date.now() })
     return json({ token, user: safeUser(user) })
@@ -207,13 +278,20 @@ async function api(req) {
     const auth = await userFromToken(req)
     if (!auth) return bad('Not signed in.', 401)
     const body = await readJson(req)
-    if (body.elf) auth.user.elf = body.elf
-    if (body.state && typeof body.state === 'object') auth.user.state = body.state
-    if (Number.isFinite(body.coins)) auth.user.coins = Math.max(0, Math.floor(body.coins))
-    if (Number.isFinite(body.xp)) auth.user.xp = Math.max(0, Math.floor(body.xp))
-    auth.user.updatedAt = new Date().toISOString()
-    await saveUser(auth.user)
-    return json({ ok: true, user: safeUser(auth.user) })
+    const key = `user:${normalizeName(auth.user.username)}`
+    const updated = await updateJson(key, auth.user, (current) => {
+      const next = { ...current }
+      if (body.elf) next.elf = sanitizeElf(body.elf)
+      if (body.state && typeof body.state === 'object') {
+        next.state = { ...body.state }
+        if (current.state?.mail) next.state.mail = current.state.mail
+      }
+      if (Number.isFinite(body.coins)) next.coins = Math.max(0, Math.floor(body.coins))
+      if (Number.isFinite(body.xp)) next.xp = Math.max(0, Math.floor(body.xp))
+      next.updatedAt = new Date().toISOString()
+      return next
+    })
+    return json({ ok: true, user: safeUser(updated) })
   }
   if (pathName === '/api/world' && req.method === 'GET') {
     const listed = await store().list()
@@ -230,11 +308,8 @@ async function api(req) {
     const auth = await userFromToken(req)
     if (!auth) return bad('Not signed in.', 401)
     const body = await readJson(req)
-    const ornaments = (await getJson('ornaments')) || []
     const ornament = { id: randomId(), by: auth.user.username, shape: body.shape, color: body.color, pattern: body.pattern, message: String(body.message || '').slice(0, 80), createdAt: Date.now() }
-    const withoutMine = ornaments.filter((o) => o.by !== auth.user.username)
-    withoutMine.push(ornament)
-    await store().setJSON('ornaments', withoutMine.slice(-100))
+    await updateJson('ornaments', [], (ornaments) => [...ornaments.filter((o) => o.by !== auth.user.username), ornament].slice(-100))
     return json({ ok: true, ornament })
   }
   if (pathName === '/api/mail' && req.method === 'POST') {
@@ -243,9 +318,11 @@ async function api(req) {
     const body = await readJson(req)
     const to = await getUser(body.to)
     if (!to) return bad('No elf lives at that name.', 404)
-    to.state = to.state || {}
-    to.state.mail = [...(to.state.mail || []), { id: randomId(), from: auth.user.username, text: String(body.text || '').slice(0, 300), card: body.card || 'snowflake', at: Date.now() }].slice(-30)
-    await saveUser(to)
+    await updateJson(`user:${normalizeName(to.username)}`, to, (current) => {
+      const next = { ...current, state: { ...(current.state || {}) } }
+      next.state.mail = [...(next.state.mail || []), { id: randomId(), from: auth.user.username, text: String(body.text || '').slice(0, 300), card: body.card || 'snowflake', at: Date.now() }].slice(-30)
+      return next
+    })
     return json({ ok: true })
   }
   if (pathName === '/api/score' && req.method === 'POST') {
@@ -255,10 +332,8 @@ async function api(req) {
     const game = normalizeName(body.game)
     const score = Math.max(0, Math.floor(Number(body.score) || 0))
     if (!game) return bad('Missing game')
-    const scores = (await getJson(`scores:${game}`)) || []
-    scores.push({ username: auth.user.username, score, at: Date.now() })
-    scores.sort((a, b) => b.score - a.score)
-    await store().setJSON(`scores:${game}`, scores.slice(0, 25))
+    const entry = { username: auth.user.username, score, at: Date.now() }
+    const scores = await updateJson(`scores:${game}`, [], (current) => [...current, entry].sort((a, b) => b.score - a.score).slice(0, 25))
     return json({ ok: true, scores: scores.slice(0, 10) })
   }
   if (pathName === '/api/leaderboard' && req.method === 'GET') {
@@ -273,7 +348,8 @@ const mime = {
 }
 async function serveStatic(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
-  let pathname = decodeURIComponent(url.pathname)
+  let pathname
+  try { pathname = decodeURIComponent(url.pathname) } catch { return false }
   if (pathname === '/') pathname = '/index.html'
   const file = path.normalize(path.join(publicDir, pathname))
   if (!file.startsWith(publicDir)) return false
@@ -288,24 +364,39 @@ async function serveStatic(req, res) {
   }
 }
 
+function readRequestBody(req, limit = 65536) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }))
+        req.resume()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
 async function nodeHandler(req, res) {
   if (req.url.startsWith('/api/') || req.url === '/health') {
     try {
+      const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await readRequestBody(req)
       const response = await api(new Request(new URL(req.url, `http://${req.headers.host}`), {
         method: req.method,
         headers: req.headers,
-        body: ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((resolve) => {
-          const chunks = []
-          req.on('data', (c) => chunks.push(c))
-          req.on('end', () => resolve(Buffer.concat(chunks)))
-        })
+        body
       }))
       res.writeHead(response.status, Object.fromEntries(response.headers.entries()))
       res.end(Buffer.from(await response.arrayBuffer()))
     } catch (error) {
-      console.error(error)
-      res.writeHead(500, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ error: 'North Pole server hiccup' }))
+      if (error?.statusCode !== 413) console.error(error)
+      res.writeHead(error?.statusCode || 500, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: error?.statusCode === 413 ? 'Request body too large' : 'North Pole server hiccup' }))
     }
     return
   }
@@ -328,22 +419,27 @@ wss.on('connection', (ws) => {
   ws.on('message', async (raw) => {
     let msg
     try { msg = JSON.parse(raw) } catch { return }
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.type !== 'string') return
     const client = clients.get(ws)
     if (!client) return
     if (msg.type === 'hello') {
       const auth = await userFromToken(String(msg.token || ''))
-      client.username = auth?.user?.username || msg.username || 'guest'
-      client.elf = auth?.user?.elf || msg.elf || {}
-      client.land = msg.land || 'village'
-      client.x = msg.x || 0
-      client.y = msg.y || 0
+      if (!auth) {
+        ws.send(JSON.stringify({ type: 'auth-error' }))
+        return
+      }
+      client.username = auth.user.username
+      client.elf = sanitizeElf(auth.user.elf)
+      client.land = ['village','peppermint','frost','ice'].includes(msg.land) ? msg.land : 'village'
+      client.x = Math.max(0, Math.min(930, Number(msg.x) || 0))
+      client.y = Math.max(0, Math.min(610, Number(msg.y) || 0))
       ws.send(JSON.stringify({ type: 'welcome', id: client.id, players: playersIn(client.land) }))
       broadcastLand(client.land, { type: 'player-joined', player: publicPlayer(client) }, ws)
     }
     if (!client.username) return
     if (msg.type === 'move') {
       const oldLand = client.land
-      client.x = msg.x || 0; client.y = msg.y || 0; client.land = msg.land || client.land; client.action = msg.action || 'walk'
+      client.x = Math.max(0, Math.min(930, Number(msg.x) || 0)); client.y = Math.max(0, Math.min(610, Number(msg.y) || 0)); client.land = ['village','peppermint','frost','ice'].includes(msg.land) ? msg.land : client.land; client.action = ['walk','launchpad','fly','race'].includes(msg.action) ? msg.action : 'walk'
       if (oldLand !== client.land) broadcastLand(oldLand, { type: 'player-left', id: client.id })
       broadcastLand(client.land, { type: 'player-move', player: publicPlayer(client) }, ws)
     }
