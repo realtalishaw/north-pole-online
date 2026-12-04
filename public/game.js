@@ -15,7 +15,7 @@ const optionData = {
 const landNames = { village: 'North Pole Village', peppermint: 'Peppermint Woods', frost: 'Frost Pass', ice: 'Ice Palace' }
 const landOrder = { village: { east: 'peppermint', north: 'frost' }, peppermint: { west: 'village', north: 'frost' }, frost: { south: 'village', west: 'ice' }, ice: { east: 'frost' } }
 const game = {
-  token: localStorage.getItem('npo-token'), user: null, elf: null, land: 'village', x: 470, y: 410, frame: 0,
+  token: localStorage.getItem('npo-token'), user: null, elf: null, land: 'village', x: 470, y: 280, frame: 0,
   keys: {}, players: new Map(), ws: null, wsOpen: false, modalCleanup: null, lastSave: 0, lastNet: 0, world: { cottages: [], ornaments: [] }, interaction: null
 }
 
@@ -285,7 +285,7 @@ function checkEdges() {
   else if (game.y < 20 && rel.north) travel(rel.north, game.x, 570, 'walk')
   else if (game.y > 590 && rel.south) travel(rel.south, game.x, 40, 'walk')
 }
-function travel(land, x=470,y=420,mode='launchpad') {
+function travel(land, x=470,y=300,mode='launchpad') {
   if (land==='ice' && !state().canEnterPalace && mode !== 'walk') toast('The Ice Palace route is locked. Find a key or invitation first.')
   game.land=land; game.x=x; game.y=y; updateHud(); sounds.sfx(mode==='walk'?'step':'race'); sendWs({type:'move',x,y,land,action:mode})
 }
@@ -365,6 +365,7 @@ function openNpc(id) {
   let intro=npcStatic(id),buttons=[]
   if(id==='bernard'&&step===0){intro='There you are! Your first job is simple: collect cookies from Mrs. Claus and deliver them to Santa at his launchpad.';buttons.push(['Accept job',()=>{setState({questStep:1});closeModal();toast('Quest started: collect cookies from Mrs. Claus.')},'secondary'])}
   if(id==='snowball'&&step===5){intro='I was looking for Blitzen! He saw Jack Frost doing something suspicious at the frozen lake in Peppermint Woods. Tinker may know more, but Tinker only respects racers.';buttons.push(['Take clue',()=>{setState({questStep:6,clues:[...(state().clues||[]),'Blitzen saw Jack Frost near the frozen lake.']});closeModal()},'secondary'])}
+  if(id==='tinker'&&step===6){intro='You want lake gossip? Beat me on the Frost Pass trail first, rookie.';buttons.push(['Race Tinker',()=>launchGame('race'),'blue'])}
   if(id==='jackfrost'&&step>=7){intro='Jack Frost smirks. “Looking for Santa? My palace only opens for invited guests — or someone very sneaky.”'}
   openModal(npcName(id),dialogueNode(id,intro,buttons))
 }
@@ -450,8 +451,8 @@ function openCottage(){
   const furniture=[...(state().furniture||[]),'mirror']
   for(const item of furniture){const b=document.createElement('button');b.textContent=item;b.className=item==='mirror'?'blue':'secondary';b.onclick=()=>{if(item==='mirror')return openMirror();selected=item;toast(`Selected ${item}`)};inv.appendChild(b)}
   const grid=document.createElement('div');grid.className='furniture-grid'
-  const placed=[...(state().cottage||[])]
-  function paint(){grid.innerHTML='';for(let i=0;i<40;i++){const c=document.createElement('div');c.className='furniture-cell';const item=placed.find(p=>p.i===i)?.item;if(item){const cv=document.createElement('canvas');cv.width=30;cv.height=30;drawFurniture(cv.getContext('2d'),item,0,0,30);c.appendChild(cv)};c.onclick=()=>{if(!selected)return;const without=placed.filter(p=>p.i!==i);without.push({i,item:selected});setState({cottage:without});paint()};grid.appendChild(c)}}
+  let placed=[...(state().cottage||[])]
+  function paint(){grid.innerHTML='';for(let i=0;i<40;i++){const c=document.createElement('div');c.className='furniture-cell';const item=placed.find(p=>p.i===i)?.item;if(item){const cv=document.createElement('canvas');cv.width=30;cv.height=30;drawFurniture(cv.getContext('2d'),item,0,0,30);c.appendChild(cv)};c.onclick=()=>{if(!selected)return;const without=placed.filter(p=>p.i!==i);without.push({i,item:selected});placed=without;setState({cottage:without});paint()};grid.appendChild(c)}}
   paint();node.append(inv,grid);openModal(`Your cottage · ${game.user.address}`,node)
 }
 function openMirror(){
@@ -488,7 +489,7 @@ function openMap(canTravel) {
   for(const key of Object.keys(landNames)){
     const locked=key==='ice'&&!state().canEnterPalace&&(state().questStep||0)<8
     const card=document.createElement('div');card.className=`land-card${locked?' locked':''}`;card.innerHTML=`<h3>${landNames[key]}</h3><p>${{village:'Cottages, shops, cocoa, reindeer, post, toys, and the Christmas tree.',peppermint:'Frozen pond, log cabin, Patty\'s candy mill.',frost:'Build a sleigh and race on icy trails.',ice:'Jack Frost\'s maze and Santa\'s prison.'}[key]}</p>`
-    card.onclick=()=>{if(locked)return toast('The Ice Palace is locked.');if(!(state().unlockedFlight||canTravel)&&key!==game.land)return toast('Use a launchpad or unlock reindeer flight.');closeModal();travel(key,470,420,state().unlockedFlight?'reindeer':'launchpad')}
+    card.onclick=()=>{if(locked)return toast('The Ice Palace is locked.');if(!(state().unlockedFlight||canTravel)&&key!==game.land)return toast('Use a launchpad or unlock reindeer flight.');closeModal();travel(key,470,300,state().unlockedFlight?'reindeer':'launchpad')}
     grid.appendChild(card)
   }
   openModal('North Pole Map',node)

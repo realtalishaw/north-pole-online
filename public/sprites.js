@@ -281,7 +281,10 @@ export function drawBuilding(ctx, kind, x, y, w = 128, h = 96, tick = 0) {
   if (kind === 'palace') {
     ctx.fillStyle = '#e9fdff'; ctx.fillRect(x + 20, y - 4, 18, 22); ctx.fillRect(x + w - 38, y - 4, 18, 22); ctx.fillRect(x + w/2 - 10, y - 22, 20, 40)
   }
-  ctx.fillStyle = '#fff6d7'; ctx.font = 'bold 12px Courier New'; ctx.textAlign = 'center'; ctx.fillText(labelFor(kind), x + w/2, y + h + 15)
+  ctx.font = 'bold 12px Courier New'; ctx.textAlign = 'center'
+  const label = labelFor(kind), labelWidth = ctx.measureText(label).width + 10
+  ctx.fillStyle = 'rgba(37,26,47,.82)'; ctx.fillRect(x + w/2 - labelWidth/2, y + h + 4, labelWidth, 16)
+  ctx.fillStyle = '#fff6d7'; ctx.fillText(label, x + w/2, y + h + 15)
 }
 function labelFor(kind) {
   return { cottage: 'Elf Cottage', store: 'General Store', bakery: "Mrs. Claus' Bakery", post: 'Post Office', factory: 'Toy Factory', stable: 'Reindeer Stables', grandstand: 'Velvet Bell', cabin: 'Log Cabin', mill: 'Old Mill', workshed: 'Sleigh Workshed', palace: 'Ice Palace', launchpad: "Santa's Launchpad" }[kind] || kind
