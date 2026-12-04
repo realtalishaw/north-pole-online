@@ -449,8 +449,14 @@ function openPalace(){
 }
 function openNeighbor(){
   const others=game.world.cottages.filter(c=>c.username!==game.user.username)
-  const node=document.createElement('div')
-  node.innerHTML=`<h3>Elf cottages</h3>${others.length?others.map(c=>`<div class="mail-card"><strong>${escapeHtml(c.username)}</strong><br>${escapeHtml(c.address)}<br>${(c.cottage||[]).length} furniture pieces</div>`).join(''):'<p>No other cottages yet. Invite a friend to move in!</p>'}`
+  const node=document.createElement('div');node.innerHTML='<h3>Elf cottages</h3>'
+  if(!others.length)node.innerHTML+='<p>No other cottages yet. Invite a friend to move in!</p>'
+  for(const cottage of others){
+    const card=document.createElement('div');card.className='mail-card';card.innerHTML=`<strong>${escapeHtml(cottage.username)}</strong><br>${escapeHtml(cottage.address)}<br>${(cottage.cottage||[]).length} furniture pieces`
+    const mini=document.createElement('div');mini.className='furniture-grid';mini.style.marginTop='6px'
+    for(let i=0;i<40;i++){const cell=document.createElement('div');cell.className='furniture-cell';const item=(cottage.cottage||[]).find(p=>p.i===i)?.item;if(item){const cv=document.createElement('canvas');cv.width=30;cv.height=30;drawFurniture(cv.getContext('2d'),item,0,0,30);cell.appendChild(cv)};mini.appendChild(cell)}
+    card.appendChild(mini);node.appendChild(card)
+  }
   openModal('Village cottages',node)
 }
 
@@ -580,7 +586,16 @@ function cutaway(){
   sounds.sfx('error');openModal('Santa has been taken!',node)
 }
 
-async function loadWorld(){try{game.world=await api('/api/world')}catch{}}
+async function loadWorld(){
+  try{
+    game.world=await api('/api/world')
+    const others=(game.world.cottages||[]).filter(c=>c.username!==game.user?.username).slice(0,2)
+    for(const [i,type] of ['cottage2','cottage3'].entries()){
+      const obj=lands.village.objects.find(o=>o.type===type)
+      if(obj&&others[i])obj.label=`${others[i].username}'s cottage`
+    }
+  }catch{}
+}
 buildCreator($('#creator'))
 resume()
 requestAnimationFrame(gameLoop)
