@@ -31,11 +31,15 @@ function state() { return game.user?.state || {} }
 function setState(patch) { game.user.state = { ...(game.user.state || {}), ...patch }; updateHud(); queueSave() }
 function coins() { return game.user?.coins || 0 }
 function addCoins(n) { game.user.coins = Math.max(0, (game.user.coins || 0) + Math.floor(n)); updateHud(); queueSave() }
-function queueSave(immediate = false) {
-  const now = Date.now()
-  if (!immediate && now - game.lastSave < 2500) return
-  game.lastSave = now
+function saveNow() {
+  clearTimeout(game.saveTimer); game.saveTimer = null
+  game.lastSave = Date.now()
   api('/api/save', { method: 'POST', body: JSON.stringify({ elf: game.elf, coins: game.user.coins, xp: game.user.xp, state: game.user.state }) }).catch(() => toast('Offline progress kept locally until reconnect.'))
+}
+function queueSave(immediate = false) {
+  const wait = 2500 - (Date.now() - game.lastSave)
+  if (immediate || wait <= 0) return saveNow()
+  if (!game.saveTimer) game.saveTimer = setTimeout(saveNow, wait)
 }
 
 function buildCreator(container, initial = defaultElf(), onDone = null) {
@@ -140,7 +144,7 @@ function connectWs() {
   }
 }
 function sendWs(obj) { if (game.wsOpen) game.ws.send(JSON.stringify(obj)) }
-function renderOnline() { $('#online-list').innerHTML = `<strong>Elves here</strong><br>${['you', ...[...game.players.values()].map(p=>p.username)].join('<br>')}` }
+function renderOnline() { $('#online-list').innerHTML = `<strong>Elves here</strong><br>${['you', ...[...game.players.values()].map(p=>p.username)].map(escapeHtml).join('<br>')}` }
 function addChat(from, text) { const d = document.createElement('div'); d.className = 'chat-line'; d.innerHTML = `<strong>${escapeHtml(from)}:</strong> ${escapeHtml(text)}`; $('#chat-log').prepend(d) }
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) }
 $('#chat-form').onsubmit = (e) => { e.preventDefault(); const input = $('#chat-input'); if (!input.value.trim()) return; sendWs({ type:'chat', text: input.value }); addChat(game.user.username, input.value); input.value = '' }
@@ -310,9 +314,21 @@ function checkEdges() {
   else if (game.y < 20 && rel.north) travel(rel.north, game.x, 570, 'walk')
   else if (game.y > 590 && rel.south) travel(rel.south, game.x, 40, 'walk')
 }
+function openSpot(x, y) {
+  if (!collisionAt(x, y)) return { x, y }
+  let best = null, bestDistance = Infinity
+  for (let yy = 40; yy <= 560; yy += 16) for (let xx = 30; xx <= 900; xx += 16) {
+    if (collisionAt(xx, yy)) continue
+    const distance = (xx-x)**2 + (yy-y)**2
+    if (distance < bestDistance) { best = { x: xx, y: yy }; bestDistance = distance }
+  }
+  return best || { x: 470, y: 300 }
+}
 function travel(land, x=470,y=300,mode='launchpad') {
   if (land==='ice' && !state().canEnterPalace && mode !== 'walk') toast('The Ice Palace route is locked. Find a key or invitation first.')
-  game.land=land; game.x=x; game.y=y; updateHud(); sounds.sfx(mode==='walk'?'step':'race'); sendWs({type:'move',x,y,land,action:mode})
+  game.land=land
+  const open = openSpot(x, y)
+  game.x=open.x; game.y=open.y; updateHud(); sounds.sfx(mode==='walk'?'step':'race'); sendWs({type:'move',x:game.x,y:game.y,land,action:mode})
 }
 window.addEventListener('keydown',e=>{
   game.keys[e.code]=true
