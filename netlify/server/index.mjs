@@ -26,12 +26,13 @@ class LocalStore {
     return this.memory
   }
   async persist() {
-    this.writeQueue = this.writeQueue.then(async () => {
+    const write = async () => {
       await mkdir(localDataDir, { recursive: true })
       const temp = `${this.file}.${process.pid}.${Date.now()}.tmp`
       await writeFile(temp, JSON.stringify(this.memory, null, 2))
       await rename(temp, this.file)
-    })
+    }
+    this.writeQueue = this.writeQueue.then(write, write)
     await this.writeQueue
   }
   async get(key, options = {}) {
