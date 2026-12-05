@@ -127,7 +127,7 @@ const safeUser = (user) => ({
 
 
 async function getJson(key) {
-  const value = await store().get(key, { type: 'json' })
+  const value = await store().get(key, { type: 'json', consistency: 'strong' })
   if (value && typeof value === 'object' && 'data' in value && 'metadata' in value) return value.data
   if (value && typeof value === 'object' && 'data' in value && Object.keys(value).every((k) => ['data','etag','metadata'].includes(k))) return value.data
   return value
