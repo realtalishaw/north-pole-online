@@ -7,8 +7,8 @@ import crypto from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { getStore } from '@netlify/blobs'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(__dirname, '../..')
+const serverDir = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(serverDir, '../..')
 const publicDir = path.join(root, 'public')
 const localDataDir = path.join(root, '.data')
 const port = Number(process.env.PORT) || 8888
