@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>North Pole Online</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app">
+    <section id="auth-screen" class="screen parchment">
+      <div class="brand">
+        <div class="pixel-logo">❄</div>
+        <h1>North Pole Online</h1>
+        <p>A retro elf adventure inspired by classic top-down quests and cozy virtual worlds.</p>
+      </div>
+      <div class="auth-grid">
+        <form id="login-form" class="panel">
+          <h2>Returning Elf</h2>
+          <label>Elf name <input name="username" autocomplete="username" required minlength="3"></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <button type="submit">Enter the Village</button>
+        </form>
+        <div class="panel creator-panel">
+          <h2>New Elf</h2>
+          <label>Elf name <input id="new-username" autocomplete="username" minlength="3"></label>
+          <label>Password <input id="new-password" type="password" autocomplete="new-password"></label>
+          <div id="creator"></div>
+        </div>
+      </div>
+      <p class="fineprint">All sprites, tiles, characters, and animations are hand-coded pixel art rendered in Canvas. No generated image assets.</p>
+    </section>
+
+    <section id="game-screen" class="screen hidden">
+      <header id="hud" class="panel">
+        <div><strong id="hud-name"></strong> <span id="hud-address"></span></div>
+        <div><span id="hud-coins"></span> coins · <span id="hud-land"></span> · <span id="hud-quest"></span></div>
+        <nav>
+          <button id="map-button">Map</button>
+          <button id="bag-button">Bag</button>
+          <button id="save-button">Save</button>
+          <button id="mute-button">Sound On</button>
+        </nav>
+      </header>
+      <main id="game-wrap">
+        <canvas id="game" width="960" height="640" aria-label="North Pole Online game canvas"></canvas>
+        <aside id="side-panel" class="panel">
+          <div id="location-card"></div>
+          <div id="online-list"></div>
+          <form id="chat-form"><input id="chat-input" placeholder="Chat with nearby elves" maxlength="140"><button>Send</button></form>
+          <div id="chat-log"></div>
+        </aside>
+      </main>
+    </section>
+  </div>
+
+  <div id="modal" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>
